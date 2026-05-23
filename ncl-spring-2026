@@ -1,0 +1,44 @@
+NCL Spring 2026 CTF Challenge
+
+*Disclaimer*
+This write-up summarizes a CTF-style challenge completed during my SANS BACS Portfolio Practicum. To respect National Cyber League policies, 
+I have removed all challenge names, flags, screenshots, and specific solution steps. All commands shown are basic commands that can
+be used during CTF competitions and real world use cases. 
+
+The purpose of this post is to document my learning process and general methodology, not to provide a direct solution to any active or protected challenge.
+
+METHODOLOGY WALKTHROUGH:
+1. Perform service discovery
+# use an aggressive scan against the target to identify open ports and running services. 
+# -A for aggressive ; -p- for scan all ports 1-65535
+> nmap -A -p- target
+
+2. Analyze scan results
+# identify open ports and services
+
+3. Connect to open ports
+# ftp on port 21 is a service that can be accessed using the following command
+> ftp target 21
+
+4. Enumerate available files
+# ftp uses it's on commands that are similar to bash commands
+> ls   # list all files and directories
+> get file.txt   # download file to local machine
+> bye    # exit ftp server
+
+5. Analyze file contents
+# with the file now downlaoded to your machine you can access it's contents
+> cat file.txt    # this can give you the answer to the question
+
+6. Document
+This step is often missed during CTF competitions and real world situations. Documentation is key in ensuring understanding, not only for yourself but for your team,
+and can help give you a schema on other challenges or situations that you may encounter in the future. 
+
+SUMMARY:
+I had a fun time with this challenge. Using nmap as a tool is foundational in any area of cybersecurity, whether you’re doing a pentest, or defending a network
+and needing to know what ports in your environment are exposed. It’s also one of the first things an attacker does to try and discover a way into your environment,
+so having knowledge of basic attackers TTPs is a must. The key takeaways from this are knowing how to not only scan an environment
+but what to do after an open port is discovered. In this case an ftp server was opened so it’s important to know how to access an ftp server,
+look for information and get that information back onto your machine for analysis. 
+
+
