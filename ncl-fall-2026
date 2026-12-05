@@ -1,0 +1,127 @@
+# NCL Fall 2026 CTF - Web Application Exploitation
+
+**Disclaimer**
+This write-up covers a web application challenge I completed during the NCL Fall 2026 season for my SANS BACS Portfolio Practicum. To respect National Cyber League policies I removed the challenge name, questions, flags, screenshots, the instance URL, and the exact values that solved it. Everything shown here is general technique that applies in CTFs and in authorized real-world testing. The goal is to document my methodology, not to give a solution to any active or protected challenge.
+
+## What I learned
+
+- Web app exploitation is a step up from other CTF challenges that I'm comfortable with, and this challenge taught me a repeatable flow. Map the app, intercept the traffic, then change one thing at a time
+- The server trusted values controlled by the client, which is broken access control (BAC), number one on the OWASP Top 10
+- Base64 is encoding, not encryption or signing. Anyone can read it and anyone can change it
+- A 500 error doesn't always mean your payload is wrong. Check that you're hitting the right target first
+- Re-read the question before acting on it 
+
+## Tools
+
+| Tool | What I used it for |
+|------|--------------------|
+| Burp Suite (Proxy + Repeater) | Seeing raw requests and responses, modifying and resending them |
+| CyberChef / `base64` | Decoding and re-encoding the token |
+| Browser | Initial look at the app and validation |
+
+## How I worked through it
+
+### 1. Nothing to interact with, look for hidden content
+
+The landing page was a single static page with no links, buttons, or forms. When there's nothing visible to click, assume the interesting content is hidden from normal navigation.
+`robots.txt` tells search engines which paths not to index, so it often points straight at the paths a site would rather keep quiet.
+
+```http
+GET /robots.txt
+```
+
+### 2. Proxy everything through Burp
+
+Burp Proxy sits between the browser and the server so you see the raw traffic the browser hides. I requested the hidden path with Proxy on, then sent it to Repeater so I could modify and resend it as many times as I wanted without touching the browser.
+
+```
+Proxy > HTTP history > right click the request > Send to Repeater
+```
+
+### 3. The cookie was just a number (IDOR)
+
+The hidden page loaded but denied me as a standard user. Getting in meant vertical privilege escalation, moving from a standard user up to an admin. The only value in the Cookie header was a plain sequential number with no signature or session token protecting it.
+
+```http
+Cookie: user_id=<my id>
+```
+
+In Repeater I changed the number to a neighboring user and resent it.
+
+```http
+Cookie: user_id=<another id>
+```
+
+The server trusted whatever ID the client sent and never checked it against an authenticated session. That's an IDOR (Insecure Direct Object Reference), and it gave me access to the admin panel. 
+
+### 4. The token was encoded
+
+With admin access, the response set a new cookie. The browser stores `Set-Cookie` headers silently, so always read them in Burp.
+
+```http
+Set-Cookie: resource-token=<base64 string>
+```
+
+Decoding it gave plain JSON (field names here are placeholders).
+
+Three methods to decode: 
+
+Method 1 command line
+```bash
+echo '<base64 string>' | base64 -d
+# {"id":<n>,"<access field>":"<value>","<level field>":<n>}
+```
+
+Method 2 CyberChef
+```
+Input: paste the token > Recipe: From Base64 > Output shows the JSON
+```
+
+Method 3 built in Burp Suite Decoder
+```
+Highlight the token > right click > Send to Decoder > Decode as > Base64
+```
+A quicker way is to highlight the token in Repeater and press `Ctrl+Shift+B` to decode it in place, or check the Inspector panel on the right.
+
+Since nothing signed it, I could edit a field, re-encode it, and send it back in the Cookie header. `-n` stops echo from adding a newline, which would change the encoded output.
+
+Can use the same methods of decoding to base64 encode:
+
+Method 1 command line
+```bash
+echo -n '{"id":<n>,"<access field>":"<new value>","<level field>":<n>}' | base64
+```
+
+Method 2 CyberChef
+```
+Input: paste the edited JSON > Recipe: To Base64
+```
+
+Method 3 built in Burp Suite Decoder
+```
+Paste the edited JSON in Decoder > Encode as > Base64
+```
+A quicker way is to highlight the JSON in Repeater and press `Ctrl+B` to encode it in place.
+
+I changed one value at a time so I knew exactly which change the server reacted to.
+
+### 5. The 500 error that wasn't the payload
+
+My tampered token kept returning 500 errors and I couldn't tell whether the token or the request was wrong. I re-read the question and realized I was requesting the endpoint as a sub-path of the page I was already on, not the endpoint the question named. Fixing the path turned the 500 into a 200 OK, and from there my token changes started producing real responses.
+
+### 6. Document
+
+I kept notes during the competition of every request I sent and what came back, including the ones that failed. Those notes, combined with re-reading the question, are how I spotted the wrong endpoint and how I was able to write this up afterward. On a real engagement the failed attempts are part of the evidence too.
+
+## Why this matters outside a CTF
+
+This isn't just a CTF trick. IDOR is one of the most common findings in real bug bounty and VDP reports. The same steps apply to any app you're authorized to test.
+
+- Check `robots.txt` and other discovery files
+- Proxy everything through Burp
+- Look at every cookie and token the server sets
+- Ask whether the server actually verifies it
+
+## Takeaway
+
+My biggest lesson was to understand the question before acting on it. Re-reading it showed me I was targeting the wrong endpoint, and catching that earlier would have saved time. This translates to understanding the scope and intent of a customer on a real world web app pentest or other engagement. The other lesson is to keep going when you find an encoded token. Although encoding tokens and secrets is good practice, it doesn't necessarily mean it's foolproof secure. 
